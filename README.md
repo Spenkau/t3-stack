@@ -12,7 +12,7 @@
 
 ```mermaid
 flowchart TD
-    Client["ПК или iPhone"] -->|T3 Connect| T3["t3-codex"]
+    Client["ПК или телефон"] -->|T3 Connect| T3["t3-codex"]
     T3 -->|WebSocket| Core["codex-core"]
     Core -->|Запросы к модели| Proxy["sing-box"]
     Proxy -->|Shadowsocks| SS["Сервер Shadowsocks"]
