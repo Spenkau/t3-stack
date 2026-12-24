@@ -1,0 +1,25 @@
+# Local state and workspaces
+/data/
+/projects/
+/sing-box/config.json
+/sing-box/config.json.*
+!/sing-box/config.json.example
+
+# Credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+ws-token
+ws-token.sha256
+
+# Local copies, logs and databases
+*.bak
+*.before-*
+*.log
+*.sqlite*
+*.db
+*.tar.gz
+*.zip
+__pycache__/
