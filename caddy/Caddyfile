@@ -1,0 +1,13 @@
+{
+    admin off
+    auto_https off
+    persist_config off
+}
+
+:39002 {
+    bind 172.25.0.2
+
+    reverse_proxy codex-executor:39001 {
+        header_up Authorization "Bearer {$EXEC_TOKEN}"
+    }
+}

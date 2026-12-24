@@ -1,0 +1,234 @@
+name: t3-stack
+
+services:
+  sing-box:
+    image: ghcr.io/sagernet/sing-box:v1.14.10
+    restart: unless-stopped
+    user: "${T3_UID}:${T3_GID}"
+    command: ["-c", "/etc/sing-box/config.json", "run"]
+    volumes:
+      - ./sing-box/config.json:/etc/sing-box/config.json:ro
+    networks:
+      t3-network:
+        gw_priority: 1
+      codex-core: {}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  t3-codex:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        T3_UID: "${T3_UID}"
+        T3_GID: "${T3_GID}"
+    image: local/t3-codex:1
+    restart: unless-stopped
+    hostname: t3-vps
+    user: "${T3_UID}:${T3_GID}"
+    init: true
+    command:
+      - /opt/mcp/start-with-mcp.sh
+      - t3
+      - t3
+      - serve
+      - --no-lan
+    environment:
+      HOME: /home/t3-user
+      CODEX_HOME: /home/t3-user/.codex
+      CODEX_APP_SERVER_URL: ws://codex-core:39003/
+    volumes:
+      - ./data/t3:/home/t3-user/.t3
+      - ./projects:/home/t3-user/projects
+      - ./scripts/codex-remote:/usr/local/bin/codex-proxy:ro
+      - ./scripts/codex-remote:/usr/local/bin/codex-remote:ro
+      - ./scripts/codex-ws.mjs:/opt/codex-adapter/codex-ws.mjs:ro
+      - ./data/core/ws-token:/run/core-ws-token:ro
+      - ./scripts/mcp-forward.mjs:/opt/mcp/mcp-forward.mjs:ro
+      - ./scripts/start-with-mcp.sh:/opt/mcp/start-with-mcp.sh:ro
+    working_dir: /home/t3-user/projects
+    networks:
+      t3-network:
+        gw_priority: 1
+      codex-client:
+        ipv4_address: 172.27.0.3
+    depends_on:
+      - codex-core
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  codex-core:
+    image: local/t3-codex:1
+    restart: unless-stopped
+    hostname: codex-core
+    user: "${T3_UID}:${T3_GID}"
+    init: true
+    command:
+      - /opt/mcp/start-with-mcp.sh
+      - core
+      - codex
+      - app-server
+      - --listen
+      - ws://0.0.0.0:39003
+      - --ws-auth
+      - capability-token
+      - --ws-token-file
+      - /run/ws-token
+      - -c
+      - thread_unload_delay_secs=0
+    environment:
+      HOME: /home/t3-user
+      CODEX_HOME: /home/t3-user/.codex
+      HTTP_PROXY: http://sing-box:1081
+      HTTPS_PROXY: http://sing-box:1081
+      http_proxy: http://sing-box:1081
+      https_proxy: http://sing-box:1081
+      NO_PROXY: localhost,127.0.0.1,::1,codex-auth
+      no_proxy: localhost,127.0.0.1,::1,codex-auth
+      CODEX_EXEC_SERVER_URL: ws://codex-auth:39002
+    volumes:
+      - ./data/codex:/home/t3-user/.codex
+      - ./projects:/home/t3-user/projects
+      - ./data/core/ws-token:/run/ws-token:ro
+      - ./scripts/mcp-forward.mjs:/opt/mcp/mcp-forward.mjs:ro
+      - ./scripts/start-with-mcp.sh:/opt/mcp/start-with-mcp.sh:ro
+    working_dir: /home/t3-user/projects
+    networks:
+      codex-core: {}
+      codex-client:
+        ipv4_address: 172.27.0.2
+      codex-control: {}
+    depends_on:
+      - sing-box
+      - codex-auth
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  codex-auth:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    user: "${T3_UID}:${T3_GID}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export EXEC_TOKEN="$$(cat /run/ws-token)"
+        test -n "$$EXEC_TOKEN"
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      XDG_DATA_HOME: /tmp/caddy-data
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/executor/ws-token:/run/ws-token:ro
+    networks:
+      codex-control:
+        ipv4_address: 172.25.0.2
+      codex-execution: {}
+    depends_on:
+      - codex-executor
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  codex-executor:
+    image: local/t3-codex:1
+    restart: unless-stopped
+    hostname: codex-executor
+    user: "${T3_UID}:${T3_GID}"
+    init: true
+    command: ["/opt/executor/start-executor.sh"]
+    environment:
+      HOME: /home/t3-user
+      CODEX_HOME: /tmp/codex
+    volumes:
+      - ./projects:/home/t3-user/projects
+      - ./data/executor/ws-token.sha256:/run/ws-token.sha256:ro
+      - ./scripts/start-executor.sh:/opt/executor/start-executor.sh:ro
+    working_dir: /home/t3-user/projects
+    networks:
+      codex-execution: {}
+      codex-egress:
+        gw_priority: 1
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  t3-network:
+    name: t3-network
+    driver: bridge
+
+  codex-control:
+    name: codex-control
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16
+
+  codex-execution:
+    name: codex-execution
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.23.0.0/16
+
+  codex-egress:
+    name: codex-egress
+    driver: bridge
+
+  codex-core:
+    name: codex-core
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.26.0.0/16
+
+  codex-client:
+    name: codex-client
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.27.0.0/16

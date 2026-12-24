@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+
+case "${1:-}" in
+    app-server)
+        exec node /opt/codex-adapter/codex-ws.mjs
+        ;;
+    --version|-V)
+        exec /usr/local/bin/codex "$@"
+        ;;
+    *)
+        echo "Unsupported local Codex invocation" >&2
+        exit 1
+        ;;
+esac
